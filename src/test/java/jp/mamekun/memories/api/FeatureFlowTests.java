@@ -166,6 +166,20 @@ class FeatureFlowTests {
         // Alice doesn't get notified about her own new posts.
         assertThat(aliceNotificationTypes).doesNotContain("NEW_POST", "NEW_STORY");
 
+        // Muting a type hides it from the list; unmuting brings it back.
+        JsonNode settings = read(alice, put("/api/users/me/settings").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mutedNotifications\":[\"NEW_LIKE\",\"NEW_FOLLOWER\"]}"));
+        assertThat(settings.get("mutedNotifications")).extracting(JsonNode::asText)
+                .containsExactly("NEW_LIKE", "NEW_FOLLOWER");
+        assertThat(settings.get("readReceipts").asBoolean()).isTrue();
+        List<String> mutedTypes = new ArrayList<>();
+        read(alice, get("/api/notification/since/0")).forEach(n -> mutedTypes.add(n.get("content").asText()));
+        assertThat(mutedTypes).contains("NEW_COMMENT").doesNotContain("NEW_LIKE", "NEW_FOLLOWER");
+        read(alice, put("/api/users/me/settings").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mutedNotifications\":[]}"));
+        assertThat(read(alice, get("/api/users/me/settings")).get("mutedNotifications")).isEmpty();
+        assertThat(read(alice, get("/api/notification/since/0"))).hasSize(aliceNotificationTypes.size());
+
         // Messages: unread count, then read after opening the thread.
         call(bob, post("/api/message").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"receiver\":\"" + aliceId + "\",\"content\":\"Hi mom\"}"));

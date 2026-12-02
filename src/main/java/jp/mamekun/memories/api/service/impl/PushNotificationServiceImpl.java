@@ -111,6 +111,9 @@ public class PushNotificationServiceImpl implements PushNotificationService {
             ));
             aps.put("sound", "default");
             aps.put("mutable-content", 1);
+            if (message.threadId() != null) {
+                aps.put("thread-id", message.threadId());
+            }
         }
 
         Map<String, Object> payloadMap = new LinkedHashMap<>();

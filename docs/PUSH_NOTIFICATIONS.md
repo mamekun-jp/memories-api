@@ -35,7 +35,8 @@ Two complementary mechanisms:
   "aps": {
     "alert": { "title": "...", "body": "..." },
     "sound": "default",
-    "mutable-content": 1
+    "mutable-content": 1,
+    "thread-id": "post-<post UUID>"
   },
   "type": "NEW_COMMENT",
   "targetId": "<post UUID>",
@@ -44,6 +45,10 @@ Two complementary mechanisms:
 ```
 
 - Alert pushes use `PushType.ALERT` / `IMMEDIATE`.
+- `thread-id` makes iOS stack related pushes (`NotificationService.threadId`): likes/comments/comment likes on one
+  post → `post-<postId>`, a direct chat → `chat-<senderId>`, a group chat → `group-<groupId>`, new posts/stories →
+  `new-posts`, follows → `followers`. No app changes needed; the app can add a `summaryFormat` to its
+  notification category to get "5 more notifications" style summaries.
 - Silent pushes (`sendBackgroundPush`) send `{"aps":{"content-available":1}}` with
   `PushType.BACKGROUND` / `CONSERVE_POWER` to wake the app's background check.
 - Invalid device tokens are nulled on the user (`UserService.nullifyToken`) when APNs reports an invalidation timestamp.
@@ -62,6 +67,13 @@ pushed on the feed navigation stack:
 
 Push bodies never contain message content — for messages the body is just "Sent you a message"
 (see `MessageController`).
+
+## Preferences
+
+Users mute notification types via `PUT /api/users/me/settings` with `{"mutedNotifications": ["NEW_LIKE", ...]}`
+(the list replaces the previous one; `[]` turns everything back on). Muted types get no push and are filtered out of
+`/api/notification/since/*` and `/api/notification/check`, so the background check doesn't raise them either. They're
+stored in `muted_notification` (one row per user and type).
 
 ## Troubleshooting
 

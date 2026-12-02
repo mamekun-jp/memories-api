@@ -1,8 +1,10 @@
 package jp.mamekun.memories.api.service;
 
+import jp.mamekun.memories.api.model.MutedNotification;
 import jp.mamekun.memories.api.model.Notification;
 import jp.mamekun.memories.api.model.User;
 import jp.mamekun.memories.api.model.enums.NotificationTypeEnum;
+import jp.mamekun.memories.api.repository.MutedNotificationRepository;
 import jp.mamekun.memories.api.repository.NotificationRepository;
 import jp.mamekun.memories.api.repository.UserRepository;
 import lombok.extern.log4j.Log4j2;
@@ -10,12 +12,17 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.ZonedDateTime;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * Stores in-app notifications and, when push is enabled, sends the matching APNs push.
  * Push failures are logged and never break the request that triggered them.
+ * Types a receiver muted get no push; the in-app list and badge filter them in {@link NotificationRepository}.
  */
 @Service
 @Log4j2
@@ -23,15 +30,37 @@ public class NotificationService {
     private final NotificationRepository notificationRepository;
     private final UserRepository userRepository;
     private final PushNotificationService pushNotificationService;
+    private final MutedNotificationRepository mutedNotificationRepository;
 
     @Value("${app.push-enabled:false}")
     private boolean pushEnabled;
 
     public NotificationService(NotificationRepository notificationRepository, UserRepository userRepository,
-                               PushNotificationService pushNotificationService) {
+                               PushNotificationService pushNotificationService,
+                               MutedNotificationRepository mutedNotificationRepository) {
         this.notificationRepository = notificationRepository;
         this.userRepository = userRepository;
         this.pushNotificationService = pushNotificationService;
+        this.mutedNotificationRepository = mutedNotificationRepository;
+    }
+
+    public List<NotificationTypeEnum> getMutedTypes(UUID userId) {
+        return mutedNotificationRepository.findAllByUserId(userId).stream()
+                .map(m -> NotificationTypeEnum.valueOf(m.getType()))
+                .sorted()
+                .toList();
+    }
+
+    /** Replaces the user's muted types with {@code types}. Call inside a transaction. */
+    public void setMutedTypes(UUID userId, Collection<NotificationTypeEnum> types) {
+        mutedNotificationRepository.deleteAllByUserId(userId);
+        mutedNotificationRepository.flush();
+        new HashSet<>(types).forEach(type ->
+                mutedNotificationRepository.save(new MutedNotification(userId, type.name())));
+    }
+
+    private boolean isMuted(UUID userId, NotificationTypeEnum type) {
+        return mutedNotificationRepository.existsByUserIdAndType(userId, type.name());
     }
 
     /** Notify one person about something {@code actor} did. Does nothing if they are the same person. */
@@ -41,6 +70,9 @@ public class NotificationService {
             return;
         }
         save(actor, receiverId, targetId, type, false);
+        if (!pushEnabled || isMuted(receiverId, type)) {
+            return;
+        }
         userRepository.findById(receiverId)
                 .ifPresent(receiver -> push(receiver.getDeviceToken(), actor, targetId, type, pushTitle, pushBody));
     }
@@ -51,7 +83,8 @@ public class NotificationService {
      */
     public void pushUser(User actor, User receiver, UUID targetId, NotificationTypeEnum type,
                          String pushTitle, String pushBody) {
-        if (receiver == null || receiver.getId().equals(actor.getId())) {
+        if (receiver == null || receiver.getId().equals(actor.getId()) || !pushEnabled
+                || isMuted(receiver.getId(), type)) {
             return;
         }
         push(receiver.getDeviceToken(), actor, targetId, type, pushTitle, pushBody);
@@ -63,8 +96,9 @@ public class NotificationService {
         if (!pushEnabled) {
             return;
         }
+        Set<UUID> muted = new HashSet<>(mutedNotificationRepository.findUserIdsByType(type.name()));
         userRepository.findAll().stream()
-                .filter(u -> !u.getId().equals(actor.getId()))
+                .filter(u -> !u.getId().equals(actor.getId()) && !muted.contains(u.getId()))
                 .map(User::getDeviceToken)
                 .filter(Objects::nonNull)
                 .forEach(token -> push(token, actor, targetId, type, pushTitle, pushBody));
@@ -90,12 +124,27 @@ public class NotificationService {
             PushMessage message = PushMessage.alert(
                     title, body, type.name(),
                     targetId != null ? targetId.toString() : null,
-                    actor.getId().toString()
+                    actor.getId().toString(),
+                    threadId(type, targetId, actor)
             );
             pushNotificationService.sendPush(deviceToken, message)
                     .thenAccept(result -> log.debug("Push result: {}", result));
         } catch (Exception e) {
             log.error("Failed to send push notification", e);
         }
+    }
+
+    /**
+     * APNs {@code thread-id}: iOS stacks pushes with the same id, so a burst of likes on one post
+     * or a busy chat collapses into one group on the lock screen.
+     */
+    static String threadId(NotificationTypeEnum type, UUID targetId, User actor) {
+        return switch (type) {
+            case NEW_LIKE, NEW_COMMENT, NEW_COMMENT_LIKE -> "post-" + targetId;
+            case NEW_MESSAGE -> "chat-" + actor.getId();
+            case NEW_GROUP_MESSAGE -> "group-" + targetId;
+            case NEW_POST, NEW_STORY -> "new-posts";
+            case NEW_FOLLOWER -> "followers";
+        };
     }
 }

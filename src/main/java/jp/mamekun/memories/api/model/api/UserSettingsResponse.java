@@ -1,7 +1,10 @@
 package jp.mamekun.memories.api.model.api;
 
+import jp.mamekun.memories.api.model.enums.NotificationTypeEnum;
 import lombok.AllArgsConstructor;
 import lombok.Data;
+
+import java.util.List;
 
 @Data
 @AllArgsConstructor
@@ -12,4 +15,6 @@ public class UserSettingsResponse {
     private Boolean isAdmin;
     private String spaceName;
     private boolean inviteOnly;
+    /** Notification types that send no push and don't show in the notifications list. */
+    private List<NotificationTypeEnum> mutedNotifications;
 }
