@@ -12,10 +12,11 @@ import java.util.List;
 import java.util.UUID;
 
 public interface NotificationRepository extends JpaRepository<Notification, UUID> {
-    // A user never sees notifications about their own actions, nor from people they blocked.
+    // A user never sees notifications about their own actions, from people they blocked, or of types they muted.
     String FOR_USER = "(n.isPublic = true OR (n.isPublic = false AND n.receiver = :userId))" +
             " AND n.owner.id <> :userId" +
             " AND n.owner.id NOT IN (SELECT b.blockedUserId FROM Block b WHERE b.userId = :userId)" +
+            " AND n.content NOT IN (SELECT m.type FROM MutedNotification m WHERE m.userId = :userId)" +
             " AND n.timestamp > :timestampAfter";
 
     @Query("SELECT n FROM Notification n WHERE " + FOR_USER + " ORDER BY n.timestamp DESC")

@@ -96,12 +96,16 @@ public class UserController {
             user.setReadReceipts(request.getReadReceipts());
             userRepository.save(user);
         }
+        if (request.getMutedNotifications() != null) {
+            notificationService.setMutedTypes(user.getId(), request.getMutedNotifications());
+        }
         return ResponseEntity.ok(settingsOf(user));
     }
 
     private UserSettingsResponse settingsOf(User user) {
         return new UserSettingsResponse(!Boolean.FALSE.equals(user.getReadReceipts()), spaceSettings.isAdmin(user),
-                spaceSettings.getSpaceName(), spaceSettings.isInviteOnly());
+                spaceSettings.getSpaceName(), spaceSettings.isInviteOnly(),
+                notificationService.getMutedTypes(user.getId()));
     }
 
     @GetMapping

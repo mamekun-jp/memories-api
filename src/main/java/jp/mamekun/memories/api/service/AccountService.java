@@ -10,6 +10,7 @@ import jp.mamekun.memories.api.repository.ComplaintRepository;
 import jp.mamekun.memories.api.repository.FollowRepository;
 import jp.mamekun.memories.api.repository.LikeRepository;
 import jp.mamekun.memories.api.repository.MessageRepository;
+import jp.mamekun.memories.api.repository.MutedNotificationRepository;
 import jp.mamekun.memories.api.repository.NotificationRepository;
 import jp.mamekun.memories.api.repository.PasswordResetTokenRepository;
 import jp.mamekun.memories.api.repository.PostRepository;
@@ -37,6 +38,7 @@ public class AccountService {
     private final BlockRepository blockRepository;
     private final MessageRepository messageRepository;
     private final NotificationRepository notificationRepository;
+    private final MutedNotificationRepository mutedNotificationRepository;
     private final ComplaintRepository complaintRepository;
     private final UserKeyRepository userKeyRepository;
     private final PasswordResetTokenRepository passwordResetTokenRepository;
@@ -81,6 +83,7 @@ public class AccountService {
         messageRepository.deleteAllBySender(user);
         messageRepository.deleteAllByReceiver(user);
         notificationRepository.deleteAllInvolving(user, user.getId());
+        mutedNotificationRepository.deleteAllByUserId(user.getId());
         complaintRepository.deleteAllByUserId(user.getId());
         complaintRepository.deleteAllByReportedUserId(user.getId());
         userKeyRepository.deleteAllByUser(user);
