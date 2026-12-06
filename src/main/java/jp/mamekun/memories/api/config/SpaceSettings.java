@@ -20,17 +20,21 @@ public class SpaceSettings {
     private final boolean inviteOnly;
     /** Where the invite page sends people who don't have the app yet (APP_STORE_URL). */
     private final String appStoreUrl;
+    /** Oldest app version allowed to use this space, e.g. "3.18"; null = any (APP_MIN_APP_VERSION). */
+    private final String minAppVersion;
     private final Set<String> adminEmails;
 
     public SpaceSettings(
             @Value("${app.space-name:Memories}") String spaceName,
             @Value("${app.invite-only:false}") boolean inviteOnly,
             @Value("${app.app-store-url:https://apps.apple.com/app/id6740176333}") String appStoreUrl,
-            @Value("${app.admin-emails:}") String adminEmails
+            @Value("${app.admin-emails:}") String adminEmails,
+            @Value("${app.min-app-version:}") String minAppVersion
     ) {
         this.spaceName = spaceName;
         this.inviteOnly = inviteOnly;
         this.appStoreUrl = appStoreUrl;
+        this.minAppVersion = minAppVersion.isBlank() ? null : minAppVersion.trim();
         // APP_ADMIN_EMAILS: comma-separated account emails of the space admins.
         this.adminEmails = Arrays.stream(adminEmails.split(","))
                 .map(email -> email.trim().toLowerCase(Locale.ROOT))

@@ -19,6 +19,7 @@ iOS app ──Bearer JWT──> JwtAuthenticationFilter ──> controller ─�
 |---|---|---|
 | `/api/auth` | `AuthController` | register (optional `inviteToken`; on invite-only spaces `403` + `INVITE_REQUIRED`/`INVITE_INVALID`, admins exempt), login (failures: `404` + `USER_NOT_FOUND`, `401` + `WRONG_PASSWORD` in `error`), refresh, forgot/reset password |
 | `/api/auth/join/{token}`, `/api/auth/invite/{token}` | `InvitePageController` | public invite page (opens the app via `memories-app://join?…` or sends to the App Store and copies the invite for the app's first launch) and invite check (`valid`, `spaceName`) |
+| `/api/auth/app-info` | `AppInfoController` | public; `minAppVersion` (`APP_MIN_APP_VERSION`, omitted when unset) and `appStoreUrl`. The app (3.18+) checks it on launch and shows an update screen when it is older |
 | `/api/invites` | `InviteController` | space admins (`APP_ADMIN_EMAILS`) create (`expiresInHours`, 1–720), list and revoke (`DELETE /{token}`) single-use invites |
 | `/api/posts` | `PostsController` | create/feed/stories/like/save/view/report/comments; multi-photo posts (`imageUrls` on create, up to `APP_MAX_POST_PHOTOS`, default 8, `IMAGE` posts only; every post response has `imageUrls` in swipe order, first = `imageUrl`); comment likes (`POST`/`DELETE /comments/{commentId}/like`); story highlights (`GET /stories/archive`, `POST`/`DELETE /{postId}/highlight`, `GET /user/{userId}/highlights`) |
 | `/api/users` | `UserController` | profiles (a new `profileImageUrl` must be the user's own upload), follow, block (you can't message someone you blocked), report someone (`POST /users/report/{id}` with `reason`/`context`), device token registration (`/users/me/update-token`), user search, settings (`GET`/`PUT /users/me/settings`: `readReceipts`, `mutedNotifications` (list of `NotificationTypeEnum` names; muted types get no push and are left out of the notifications list and badge count), plus `isAdmin`/`spaceName`/`inviteOnly`) |
@@ -39,7 +40,7 @@ iOS app ──Bearer JWT──> JwtAuthenticationFilter ──> controller ─�
 - `MediaOwnershipService` — who uploaded each media file: posts and profile photos may only use your own uploads
   (legacy files without a record can be claimed only if nobody else uses them), and a file is deleted from disk only
   when its owner's last post/profile using it is gone.
-- `config/SpaceSettings` — `APP_SPACE_NAME`, `APP_ADMIN_EMAILS`, `APP_INVITE_ONLY`, `APP_STORE_URL`.
+- `config/SpaceSettings` — `APP_SPACE_NAME`, `APP_ADMIN_EMAILS`, `APP_INVITE_ONLY`, `APP_STORE_URL`, `APP_MIN_APP_VERSION`.
 
 ## Data model (`model/`)
 

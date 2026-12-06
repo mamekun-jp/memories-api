@@ -49,7 +49,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "image.thumbnail-path=${java.io.tmpdir}/memories-test-img/th",
         "video.path=${java.io.tmpdir}/memories-test-vid",
         "video.thumbnail-path=${java.io.tmpdir}/memories-test-vid/th",
-        "app.broadcast-posts=true"
+        "app.broadcast-posts=true",
+        "app.min-app-version=3.18"
 })
 class FeatureFlowTests {
 
@@ -70,6 +71,12 @@ class FeatureFlowTests {
 
     @Test
     void socialFeaturesWorkEndToEnd() throws Exception {
+        // Before logging in, the app checks the oldest version this server supports.
+        JsonNode appInfo = json.readTree(mvc.perform(get("/api/auth/app-info")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(appInfo.get("minAppVersion").asText()).isEqualTo("3.18");
+        assertThat(appInfo.get("appStoreUrl").asText()).startsWith("https://");
+
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String alice = register("alice" + suffix);
         String bob = register("bob" + suffix);
