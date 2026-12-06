@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jp.mamekun.memories.api.model.Post;
 import jp.mamekun.memories.api.repository.ComplaintRepository;
+import jp.mamekun.memories.api.repository.PostMediaRepository;
 import jp.mamekun.memories.api.repository.PostRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,6 +64,9 @@ class FeatureFlowTests {
 
     @Autowired
     private ComplaintRepository complaintRepository;
+
+    @Autowired
+    private PostMediaRepository postMediaRepository;
 
     @Test
     void socialFeaturesWorkEndToEnd() throws Exception {
@@ -259,6 +263,40 @@ class FeatureFlowTests {
         // Token refresh.
         JsonNode refreshed = read(bob, post("/api/auth/refresh"));
         assertThat(refreshed.get("token").asText()).isNotBlank();
+
+        // Multi-photo posts: photos come back in swipe order, the first one is also imageUrl.
+        String album = "{\"caption\":\"Trip\",\"postType\":\"IMAGE\",\"imageUrls\":"
+                + "[\"image/m1" + suffix + ".jpg\",\"image/m2" + suffix + ".jpg\",\"image/m3" + suffix + ".jpg\"]}";
+        JsonNode created = read(alice, post("/api/posts").contentType(MediaType.APPLICATION_JSON).content(album));
+        String albumId = created.get("id").asText();
+        assertThat(created.get("imageUrl").asText()).isEqualTo("image/m1" + suffix + ".jpg");
+        assertThat(created.get("imageUrls")).extracting(JsonNode::asText).containsExactly(
+                "image/m1" + suffix + ".jpg", "image/m2" + suffix + ".jpg", "image/m3" + suffix + ".jpg");
+        assertThat(find(read(bob, get("/api/posts/feed?page=0&size=10")), albumId).get("imageUrls")).hasSize(3);
+        assertThat(read(bob, get("/api/posts/feed/" + albumId)).get("imageUrls")).hasSize(3);
+        // Single-photo posts list their one photo.
+        assertThat(read(bob, get("/api/posts/feed/" + postId)).get("imageUrls"))
+                .extracting(JsonNode::asText).containsExactly("image/a.jpg");
+        // Nobody else can reuse one of those photos.
+        mvc.perform(auth(bob, post("/api/posts")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caption\":\"mine\",\"imageUrls\":[\"image/b" + suffix + ".jpg\",\"image/m2" + suffix + ".jpg\"]}"))
+                .andExpect(status().isForbidden());
+        // At most 8 photos, no duplicates, and not for stories.
+        StringBuilder nine = new StringBuilder();
+        for (int i = 0; i < 9; i++) {
+            nine.append(i == 0 ? "" : ",").append("\"image/n").append(i).append(suffix).append(".jpg\"");
+        }
+        mvc.perform(auth(alice, post("/api/posts")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"caption\":\"c\",\"imageUrls\":[" + nine + "]}")).andExpect(status().isBadRequest());
+        mvc.perform(auth(alice, post("/api/posts")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caption\":\"c\",\"imageUrls\":[\"image/d" + suffix + ".jpg\",\"image/d" + suffix + ".jpg\"]}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(auth(alice, post("/api/posts")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caption\":\"c\",\"postType\":\"STORY_IMAGE\",\"imageUrls\":[\"image/s1" + suffix + ".jpg\",\"image/s2" + suffix + ".jpg\"]}"))
+                .andExpect(status().isBadRequest());
+        // Deleting the post removes its extra photos.
+        call(alice, delete("/api/posts/delete/" + albumId));
+        assertThat(postMediaRepository.findAllByPostIdOrderByPosition(UUID.fromString(albumId))).isEmpty();
 
         // Deleting an account removes everything that pointed at it.
         call(alice, delete("/api/users/me"));

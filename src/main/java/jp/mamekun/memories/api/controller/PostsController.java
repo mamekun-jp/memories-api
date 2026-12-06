@@ -7,11 +7,13 @@ import jp.mamekun.memories.api.model.CommentLike;
 import jp.mamekun.memories.api.model.Complaint;
 import jp.mamekun.memories.api.model.Like;
 import jp.mamekun.memories.api.model.Post;
+import jp.mamekun.memories.api.model.PostMedia;
 import jp.mamekun.memories.api.model.SavedPost;
 import jp.mamekun.memories.api.model.StoryView;
 import jp.mamekun.memories.api.model.User;
 import jp.mamekun.memories.api.model.api.CommentRequest;
 import jp.mamekun.memories.api.model.api.CommentResponse;
+import jp.mamekun.memories.api.model.api.PostDetailsProjection;
 import jp.mamekun.memories.api.model.api.PostRequest;
 import jp.mamekun.memories.api.model.api.PostResponse;
 import jp.mamekun.memories.api.model.api.PostUpdateRequest;
@@ -22,6 +24,7 @@ import jp.mamekun.memories.api.repository.CommentLikeRepository;
 import jp.mamekun.memories.api.repository.CommentRepository;
 import jp.mamekun.memories.api.repository.ComplaintRepository;
 import jp.mamekun.memories.api.repository.LikeRepository;
+import jp.mamekun.memories.api.repository.PostMediaRepository;
 import jp.mamekun.memories.api.repository.PostRepository;
 import jp.mamekun.memories.api.repository.SavedPostRepository;
 import jp.mamekun.memories.api.repository.StoryViewRepository;
@@ -47,6 +50,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.ZonedDateTime;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -55,6 +59,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/posts")
@@ -66,6 +71,9 @@ public class PostsController {
 
     @Value("${app.broadcast-posts:false}")
     private boolean broadcastPosts;
+
+    @Value("${app.max-post-photos:8}")
+    private int maxPostPhotos;
 
     private static final int MAX_PAGE_SIZE = 50;
 
@@ -81,6 +89,7 @@ public class PostsController {
     private final NotificationService notificationService;
     private final AccountService accountService;
     private final MediaOwnershipService mediaOwnershipService;
+    private final PostMediaRepository postMediaRepository;
 
     public PostsController(
             JwtTokenUtil jwtTokenUtil, PostRepository postRepository, UserRepository userRepository,
@@ -88,7 +97,7 @@ public class PostsController {
             CommentRepository commentRepository, CommentLikeRepository commentLikeRepository,
             SavedPostRepository savedPostRepository, StoryViewRepository storyViewRepository,
             NotificationService notificationService, AccountService accountService,
-            MediaOwnershipService mediaOwnershipService) {
+            MediaOwnershipService mediaOwnershipService, PostMediaRepository postMediaRepository) {
         this.jwtTokenUtil = jwtTokenUtil;
         this.postRepository = postRepository;
         this.userRepository = userRepository;
@@ -101,6 +110,7 @@ public class PostsController {
         this.notificationService = notificationService;
         this.accountService = accountService;
         this.mediaOwnershipService = mediaOwnershipService;
+        this.postMediaRepository = postMediaRepository;
     }
 
     private ZonedDateTime storyCutoff() {
@@ -109,6 +119,31 @@ public class PostsController {
 
     private User currentUser(String authorizationHeader) {
         return jwtTokenUtil.getUserFromToken(userRepository, authorizationHeader);
+    }
+
+    /** Adds each post's extra photos with one query for the whole list. */
+    private List<PostResponse> toResponses(List<PostDetailsProjection> posts) {
+        if (posts.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, List<String>> extras = postMediaRepository.findAllByPostIdInOrderByPosition(
+                        posts.stream().map(p -> UUID.fromString(p.getPostId())).toList()).stream()
+                .collect(Collectors.groupingBy(PostMedia::getPostId,
+                        Collectors.mapping(PostMedia::getUrl, Collectors.toList())));
+        return posts.stream()
+                .map(p -> PostResponse.from(p, extras.getOrDefault(UUID.fromString(p.getPostId()), List.of())))
+                .toList();
+    }
+
+    private PostResponse toResponse(PostDetailsProjection post) {
+        return toResponses(List.of(post)).get(0);
+    }
+
+    /** The photos of a new post in swipe order: {@code imageUrls} if given, else the single {@code imageUrl}. */
+    private static List<String> requestedMedia(PostRequest request) {
+        List<String> urls = request.getImageUrls() != null && !request.getImageUrls().isEmpty()
+                ? request.getImageUrls() : Collections.singletonList(request.getImageUrl());
+        return urls.stream().map(url -> url == null ? "" : url.trim()).toList();
     }
 
     @PostMapping
@@ -129,8 +164,19 @@ public class PostsController {
             return ResponseEntity.badRequest().build();
         }
 
+        List<String> media = requestedMedia(postRequest);
+        if (media.stream().anyMatch(String::isEmpty)) {
+            return ResponseEntity.badRequest().build();
+        }
+        // Several photos: regular image posts only, all distinct images, at most maxPostPhotos.
+        if (media.size() > 1 && (postType != PostTypeEnum.IMAGE || media.size() > maxPostPhotos
+                || media.stream().anyMatch(url -> !url.startsWith("image/"))
+                || new HashSet<>(media).size() != media.size())) {
+            return ResponseEntity.badRequest().build();
+        }
+
         // The media must be the user's own upload (stops passing off someone else's photo as yours).
-        if (!mediaOwnershipService.mayUse(postRequest.getImageUrl(), user)) {
+        if (media.stream().anyMatch(url -> !mediaOwnershipService.mayUse(url, user))) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
 
@@ -139,11 +185,14 @@ public class PostsController {
         newPost.setOwner(user);
         newPost.setCaption(postRequest.getCaption());
         newPost.setLikes(0);
-        newPost.setImageUrl(postRequest.getImageUrl());
+        newPost.setImageUrl(media.get(0));
         newPost.setTimestamp(ZonedDateTime.now());
         newPost.setPostType(postType);
 
         Post savedPost = postRepository.save(newPost);
+        for (int i = 1; i < media.size(); i++) {
+            postMediaRepository.save(new PostMedia(savedPost.getId(), media.get(i), i));
+        }
 
         if (broadcastPosts) {
             boolean isStory = postType == PostTypeEnum.STORY_IMAGE || postType == PostTypeEnum.STORY_VIDEO;
@@ -159,7 +208,7 @@ public class PostsController {
                 savedPost.getId().toString(), user.getId().toString(), savedPost.getCaption(),
                 0, 0, savedPost.getImageUrl(), savedPost.getPostType().toString(),
                 TimeFormat.iso(savedPost.getTimestamp()), user.getProfileImageUrl(), user.getUsername(),
-                false, false, false
+                false, false, false, media
         ));
     }
 
@@ -179,14 +228,12 @@ public class PostsController {
         }
 
         if (page == null) {
-            return ResponseEntity.ok(postRepository.findFeed(user.getId(), storyCutoff())
-                    .stream().map(PostResponse::from).toList());
+            return ResponseEntity.ok(toResponses(postRepository.findFeed(user.getId(), storyCutoff())));
         }
 
         int pageSize = Math.max(1, Math.min(size, MAX_PAGE_SIZE));
         int offset = Math.max(0, page) * pageSize;
-        return ResponseEntity.ok(postRepository.findFeedPage(user.getId(), pageSize, offset)
-                .stream().map(PostResponse::from).toList());
+        return ResponseEntity.ok(toResponses(postRepository.findFeedPage(user.getId(), pageSize, offset)));
     }
 
     @GetMapping("/stories")
@@ -195,8 +242,7 @@ public class PostsController {
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(postRepository.findActiveStories(user.getId(), storyCutoff())
-                .stream().map(PostResponse::from).toList());
+        return ResponseEntity.ok(toResponses(postRepository.findActiveStories(user.getId(), storyCutoff())));
     }
 
     @GetMapping("/feed/{postId}")
@@ -209,7 +255,7 @@ public class PostsController {
         }
 
         return postRepository.findDetailsById(user.getId(), UUID.fromString(postId))
-                .map(PostResponse::from)
+                .map(this::toResponse)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
@@ -222,8 +268,8 @@ public class PostsController {
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(postRepository.findByOwner(user.getId(), UUID.fromString(userId), storyCutoff())
-                .stream().map(PostResponse::from).toList());
+        return ResponseEntity.ok(toResponses(
+                postRepository.findByOwner(user.getId(), UUID.fromString(userId), storyCutoff())));
     }
 
     @PutMapping("/{postId}")
@@ -251,7 +297,7 @@ public class PostsController {
         }
 
         return postRepository.findDetailsById(user.getId(), post.getId())
-                .map(PostResponse::from)
+                .map(this::toResponse)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
@@ -324,7 +370,7 @@ public class PostsController {
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(postRepository.findSaved(user.getId()).stream().map(PostResponse::from).toList());
+        return ResponseEntity.ok(toResponses(postRepository.findSaved(user.getId())));
     }
 
     /** Called by the app when someone watches a story. Owners watching their own story are not counted. */
@@ -373,8 +419,7 @@ public class PostsController {
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(postRepository.findStoryArchive(user.getId())
-                .stream().map(PostResponse::from).toList());
+        return ResponseEntity.ok(toResponses(postRepository.findStoryArchive(user.getId())));
     }
 
     /** Stories a user pinned to their profile. */
@@ -386,8 +431,7 @@ public class PostsController {
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(postRepository.findHighlights(user.getId(), UUID.fromString(userId))
-                .stream().map(PostResponse::from).toList());
+        return ResponseEntity.ok(toResponses(postRepository.findHighlights(user.getId(), UUID.fromString(userId))));
     }
 
     @PostMapping("/{postId}/highlight")

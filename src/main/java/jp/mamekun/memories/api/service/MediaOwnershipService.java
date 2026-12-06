@@ -3,6 +3,7 @@ package jp.mamekun.memories.api.service;
 import jp.mamekun.memories.api.model.MediaUpload;
 import jp.mamekun.memories.api.model.User;
 import jp.mamekun.memories.api.repository.MediaUploadRepository;
+import jp.mamekun.memories.api.repository.PostMediaRepository;
 import jp.mamekun.memories.api.repository.PostRepository;
 import jp.mamekun.memories.api.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ public class MediaOwnershipService {
 
     private final MediaUploadRepository mediaUploadRepository;
     private final PostRepository postRepository;
+    private final PostMediaRepository postMediaRepository;
     private final UserRepository userRepository;
 
     /** Called by the upload endpoints right after a file is stored. */
@@ -49,6 +51,7 @@ public class MediaOwnershipService {
             return upload.get().getOwnerId().equals(user.getId());
         }
         if (postRepository.existsByImageUrlAndOwner_IdNot(url, user.getId())
+                || postMediaRepository.existsByUrlAndOwnerIdNot(url, user.getId())
                 || userRepository.existsByProfileImageUrlAndIdNot(url, user.getId())) {
             return false;
         }
@@ -66,6 +69,7 @@ public class MediaOwnershipService {
             return false;
         }
         return !postRepository.existsByImageUrlAndIdNot(url, postId)
+                && !postMediaRepository.existsByUrlAndPostIdNot(url, postId)
                 && !userRepository.existsByProfileImageUrl(url);
     }
 
@@ -78,6 +82,7 @@ public class MediaOwnershipService {
             return false;
         }
         return !postRepository.existsByImageUrl(url)
+                && !postMediaRepository.existsByUrl(url)
                 && !userRepository.existsByProfileImageUrlAndIdNot(url, ownerId);
     }
 
