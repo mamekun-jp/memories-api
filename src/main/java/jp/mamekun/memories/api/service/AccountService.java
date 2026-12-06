@@ -13,6 +13,7 @@ import jp.mamekun.memories.api.repository.MessageRepository;
 import jp.mamekun.memories.api.repository.MutedNotificationRepository;
 import jp.mamekun.memories.api.repository.NotificationRepository;
 import jp.mamekun.memories.api.repository.PasswordResetTokenRepository;
+import jp.mamekun.memories.api.repository.PostMediaRepository;
 import jp.mamekun.memories.api.repository.PostRepository;
 import jp.mamekun.memories.api.repository.SavedPostRepository;
 import jp.mamekun.memories.api.repository.StoryViewRepository;
@@ -21,6 +22,7 @@ import jp.mamekun.memories.api.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** Deletes posts and accounts together with everything that references them. */
@@ -29,6 +31,7 @@ import java.util.List;
 public class AccountService {
     private final UserRepository userRepository;
     private final PostRepository postRepository;
+    private final PostMediaRepository postMediaRepository;
     private final LikeRepository likeRepository;
     private final CommentRepository commentRepository;
     private final CommentLikeRepository commentLikeRepository;
@@ -48,9 +51,14 @@ public class AccountService {
 
     @Transactional
     public void deletePost(Post post) {
-        // Only remove the file when it is the owner's own upload and no other post or profile uses it.
-        boolean deleteFile = mediaOwnershipService.mayDeletePostFile(
-                post.getImageUrl(), post.getOwner().getId(), post.getId());
+        // Only remove a file when it is the owner's own upload and no other post or profile uses it.
+        List<String> media = new ArrayList<>();
+        media.add(post.getImageUrl());
+        postMediaRepository.findAllByPostIdOrderByPosition(post.getId()).forEach(m -> media.add(m.getUrl()));
+        List<String> filesToDelete = media.stream()
+                .filter(url -> mediaOwnershipService.mayDeletePostFile(url, post.getOwner().getId(), post.getId()))
+                .toList();
+        postMediaRepository.deleteAllByPostId(post.getId());
         likeRepository.deleteAllByPostId(post.getId());
         commentLikeRepository.deleteAllByPostId(post.getId());
         commentRepository.deleteAllByPostId(post.getId());
@@ -58,10 +66,10 @@ public class AccountService {
         storyViewRepository.deleteAllByPostId(post.getId());
         notificationRepository.deleteAllByTargetId(post.getId());
         postRepository.delete(post);
-        if (deleteFile) {
-            mediaStorageService.deleteMedia(post.getImageUrl());
-            mediaOwnershipService.forget(post.getImageUrl());
-        }
+        filesToDelete.forEach(url -> {
+            mediaStorageService.deleteMedia(url);
+            mediaOwnershipService.forget(url);
+        });
     }
 
     @Transactional
