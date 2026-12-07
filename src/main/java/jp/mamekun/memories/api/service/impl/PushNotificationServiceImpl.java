@@ -98,7 +98,7 @@ public class PushNotificationServiceImpl implements PushNotificationService {
      * Builds the APNs JSON payload. Alert pushes get {@code aps.alert}, a sound and
      * {@code mutable-content} so a notification service extension can modify them, plus
      * top-level routing fields the app reads when the notification is tapped.
-     * Background pushes only set {@code aps.content-available}.
+     * Background pushes set {@code aps.content-available}, plus the routing fields when they have any (retract pushes).
      */
     private Map<String, Object> buildPayload(PushMessage message) {
         Map<String, Object> aps = new LinkedHashMap<>();
@@ -118,16 +118,14 @@ public class PushNotificationServiceImpl implements PushNotificationService {
 
         Map<String, Object> payloadMap = new LinkedHashMap<>();
         payloadMap.put("aps", aps);
-        if (!message.background()) {
-            if (message.type() != null) {
-                payloadMap.put("type", message.type());
-            }
-            if (message.targetId() != null) {
-                payloadMap.put("targetId", message.targetId());
-            }
-            if (message.actorId() != null) {
-                payloadMap.put("actorId", message.actorId());
-            }
+        if (message.type() != null) {
+            payloadMap.put("type", message.type());
+        }
+        if (message.targetId() != null) {
+            payloadMap.put("targetId", message.targetId());
+        }
+        if (message.actorId() != null) {
+            payloadMap.put("actorId", message.actorId());
         }
         return payloadMap;
     }

@@ -33,6 +33,7 @@ import java.io.InputStreamReader;
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -80,6 +81,11 @@ public class VideoController {
 
             // Locate file
             File file = new File(baseDir, vidName + "." + ext);
+            // Videos uploaded before thumbnails worked for short clips: make the thumbnail now.
+            if (isThumbnail && !file.exists() && ext.equalsIgnoreCase("jpg")
+                    && new File(uploadDir, vidName + ".mp4").exists()) {
+                generateThumbnail("video/" + vidName + ".mp4");
+            }
             if (!file.exists()) {
                 return ResponseEntity.notFound().build();
             }
@@ -159,6 +165,7 @@ public class VideoController {
             // Return response with both URLs
             return ResponseEntity.ok(new MediaUploadResponse(uploadedFileUrl));
         } catch (Exception e) {
+            log.error("Video upload failed", e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
     }
@@ -185,32 +192,49 @@ public class VideoController {
         return "video/" + filename;
     }
 
-    private String generateThumbnail(String videoFilename) {
-        videoFilename = videoFilename.substring("video/".length());
+    /**
+     * Saves a frame at 1s as the thumbnail, or the first frame for clips shorter than that.
+     * Returns false (and logs why) when ffmpeg produced no image; the upload still succeeds.
+     */
+    private boolean generateThumbnail(String videoUrl) {
+        String videoFilename = videoUrl.substring("video/".length());
 
         File thumbnailDir = new File(thUploadDir);
         if (!thumbnailDir.exists() && !thumbnailDir.mkdirs()) {
             throw new RuntimeException("Cannot create thumbnail directory: " + thumbnailDir);
         }
 
-        String thumbnailPath = thUploadDir + "/" + videoFilename.replace(".mp4", ".jpg");
+        File thumbnail = new File(thUploadDir, videoFilename.replace(".mp4", ".jpg"));
         String videoPath = uploadDir + "/" + videoFilename;
+        for (String position : List.of("00:00:01", "0")) {
+            runFfmpeg(videoPath, position, thumbnail.getPath());
+            if (thumbnail.length() > 0) {
+                return true;
+            }
+        }
+        log.warn("No thumbnail could be made for {}", videoUrl);
+        return false;
+    }
 
+    private void runFfmpeg(String videoPath, String position, String thumbnailPath) {
         try {
-            ProcessBuilder pb = new ProcessBuilder("ffmpeg", "-i", videoPath, "-ss", "00:00:01", "-vframes", "1", thumbnailPath);
+            ProcessBuilder pb = new ProcessBuilder("ffmpeg", "-y", "-i", videoPath, "-ss", position, "-vframes", "1", thumbnailPath);
             pb.redirectErrorStream(true);
             Process process = pb.start();
             BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
             String line;
+            String lastLine = null;
             while ((line = reader.readLine()) != null) {
                 log.debug(line);
+                lastLine = line;
             }
-            process.waitFor();
+            int exitCode = process.waitFor();
+            if (exitCode != 0) {
+                log.warn("ffmpeg exited with {} for {} at {}: {}", exitCode, videoPath, position, lastLine);
+            }
         } catch (Exception e) {
-            throw new RuntimeException("Failed to generate thumbnail", e);
+            log.warn("Failed to run ffmpeg for {}", videoPath, e);
         }
-
-        return "video/th/" + videoFilename.replace(".mp4", ".jpg");
     }
 
     private String getFileExtension(String fileName) {

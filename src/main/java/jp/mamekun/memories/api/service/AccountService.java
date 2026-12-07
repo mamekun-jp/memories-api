@@ -48,6 +48,7 @@ public class AccountService {
     private final MediaStorageService mediaStorageService;
     private final MediaOwnershipService mediaOwnershipService;
     private final GroupChatService groupChatService;
+    private final NotificationService notificationService;
 
     @Transactional
     public void deletePost(Post post) {
@@ -64,6 +65,7 @@ public class AccountService {
         commentRepository.deleteAllByPostId(post.getId());
         savedPostRepository.deleteAllByPostId(post.getId());
         storyViewRepository.deleteAllByPostId(post.getId());
+        notificationService.retractPushes(post.getId());
         notificationRepository.deleteAllByTargetId(post.getId());
         postRepository.delete(post);
         filesToDelete.forEach(url -> {

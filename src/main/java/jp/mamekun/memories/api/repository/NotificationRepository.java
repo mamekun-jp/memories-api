@@ -29,6 +29,12 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     @Query("DELETE FROM Notification n WHERE n.owner = :user OR n.receiver = :userId")
     void deleteAllInvolving(User user, UUID userId);
 
+    /** True if anything about this target went to everyone (new post / story broadcasts). */
+    boolean existsByTargetIdAndIsPublicTrue(UUID targetId);
+
+    @Query("SELECT DISTINCT n.receiver FROM Notification n WHERE n.targetId = :targetId AND n.receiver IS NOT NULL")
+    List<UUID> findReceiversByTargetId(UUID targetId);
+
     @Modifying
     @Query("DELETE FROM Notification n WHERE n.targetId = :targetId")
     void deleteAllByTargetId(UUID targetId);
