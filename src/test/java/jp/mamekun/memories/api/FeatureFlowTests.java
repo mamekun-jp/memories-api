@@ -87,6 +87,26 @@ class FeatureFlowTests {
         String aliceId = me(alice).get("id").asText();
         String bobId = me(bob).get("id").asText();
 
+        // Bob changes his password: the current one must match, the new one must differ and follow the rules.
+        String email = "bob" + suffix + "@example.com";
+        mvc.perform(auth(bob, put("/api/users/me/password")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"wrong-one\",\"newPassword\":\"newsecret123\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(auth(bob, put("/api/users/me/password")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"secret123\",\"newPassword\":\"secret123\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(auth(bob, put("/api/users/me/password")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"secret123\",\"newPassword\":\"short\"}"))
+                .andExpect(status().isBadRequest());
+        call(bob, put("/api/users/me/password").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currentPassword\":\"secret123\",\"newPassword\":\"newsecret123\"}"));
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"password\":\"secret123\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"password\":\"newsecret123\"}"))
+                .andExpect(status().isOk());
+
         // Alice posts a photo, a story, and a story from two days ago.
         String postId = createPost(alice, "image/a.jpg", "IMAGE");
         String storyId = createPost(alice, "image/s.jpg", "STORY_IMAGE");
@@ -272,7 +292,7 @@ class FeatureFlowTests {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("WRONG_PASSWORD"));
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"bob" + suffix + "@example.com\",\"password\":\"secret123\"}"))
+                        .content("{\"email\":\"bob" + suffix + "@example.com\",\"password\":\"newsecret123\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").isNotEmpty());
 
