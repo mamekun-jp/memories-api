@@ -1,11 +1,13 @@
 package jp.mamekun.memories.api.controller;
 
 import jakarta.transaction.Transactional;
+import jakarta.validation.Valid;
 import jp.mamekun.memories.api.config.SpaceSettings;
 import jp.mamekun.memories.api.model.Block;
 import jp.mamekun.memories.api.model.Complaint;
 import jp.mamekun.memories.api.model.Follow;
 import jp.mamekun.memories.api.model.User;
+import jp.mamekun.memories.api.model.api.ChangePasswordRequest;
 import jp.mamekun.memories.api.model.api.ReportRequest;
 import jp.mamekun.memories.api.model.api.TokenRegistrationRequest;
 import jp.mamekun.memories.api.model.api.UserRequest;
@@ -24,6 +26,7 @@ import jp.mamekun.memories.api.service.NotificationService;
 import jp.mamekun.memories.api.util.JwtTokenUtil;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,6 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -52,12 +56,13 @@ public class UserController {
     private final MediaOwnershipService mediaOwnershipService;
     private final SpaceSettings spaceSettings;
     private final ComplaintRepository complaintRepository;
+    private final PasswordEncoder passwordEncoder;
 
     public UserController(
             JwtTokenUtil jwtTokenUtil, UserRepository userRepository, FollowRepository followRepository,
             BlockRepository blockRepository, PostRepository postRepository, AccountService accountService,
             NotificationService notificationService, MediaOwnershipService mediaOwnershipService,
-            SpaceSettings spaceSettings, ComplaintRepository complaintRepository
+            SpaceSettings spaceSettings, ComplaintRepository complaintRepository, PasswordEncoder passwordEncoder
     ) {
         this.jwtTokenUtil = jwtTokenUtil;
         this.userRepository = userRepository;
@@ -69,6 +74,7 @@ public class UserController {
         this.mediaOwnershipService = mediaOwnershipService;
         this.spaceSettings = spaceSettings;
         this.complaintRepository = complaintRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     /** Personal settings plus what the app needs to know about the space (admin, name). */
@@ -193,6 +199,31 @@ public class UserController {
         accountService.deleteAccount(user);
 
         return ResponseEntity.ok("OK");
+    }
+
+    /**
+     * Change the password while signed in. Failures: {@code 403} + {@code WRONG_PASSWORD} when the current password
+     * doesn't match, {@code 400} + {@code SAME_PASSWORD} when the new one is the same; {@code 400} when the new one
+     * breaks the rules (8–128 characters).
+     */
+    @PutMapping("/me/password")
+    @Transactional
+    public ResponseEntity<Map<String, String>> changePassword(
+            @RequestBody @Valid ChangePasswordRequest request, @RequestHeader("Authorization") String authorizationHeader
+    ) {
+        User user = jwtTokenUtil.getUserFromToken(userRepository, authorizationHeader);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "WRONG_PASSWORD"));
+        }
+        if (request.getCurrentPassword().equals(request.getNewPassword())) {
+            return ResponseEntity.badRequest().body(Map.of("error", "SAME_PASSWORD"));
+        }
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        userRepository.save(user);
+        return ResponseEntity.ok(Map.of("status", "OK"));
     }
 
     @PostMapping("/me/update-token")
