@@ -51,6 +51,11 @@ Two complementary mechanisms:
   notification category to get "5 more notifications" style summaries.
 - Silent pushes (`sendBackgroundPush`) send `{"aps":{"content-available":1}}` with
   `PushType.BACKGROUND` / `CONSERVE_POWER` to wake the app's background check.
+- Deleting a post or story (`AccountService.deletePost`, also used by account deletion) first sends a silent
+  retract push, `{"aps":{"content-available":1},"type":"POST_DELETED","targetId":"<post UUID>"}`, to everyone who
+  may have a push about it (all users if it was broadcast as a new post/story, otherwise the receivers of its like and
+  comment notifications); then its in-app notifications are deleted. The app (3.18+) removes the delivered pushes with
+  that `targetId` from Notification Center. iOS can delay or drop silent pushes, so this is best effort.
 - Invalid device tokens are nulled on the user (`UserService.nullifyToken`) when APNs reports an invalidation timestamp.
 
 ## Deep links on the app side

@@ -27,7 +27,7 @@ iOS app ──Bearer JWT──> JwtAuthenticationFilter ──> controller ─�
 | `/api/groups` | `GroupChatController` | group chats: create (`name`, `memberIds`), list with last message/unread, rename (any member, `PUT /{id}`), add members (admins, `POST /{id}/members`), remove/leave (`DELETE /{id}/members/{userId}`: admins remove members, only the owner removes admins, nobody removes the owner), make/unmake admin (owner only, `PUT /{id}/members/{userId}/admin`), messages (`GET`/`POST /{id}/messages`, own-message delete via `POST /{id}/messages/delete`). Members see messages from when they joined; notices (`event`: CREATED, ADDED, ...) are part of the timeline. E2E messages carry one ciphertext per member (`copies`, stored as `GroupMessageCopy`); 409 when the copies don't match the current members. The owner (`createdBy`) passes to the oldest admin/member when they leave; the last one out deletes the group. Pushes `NEW_GROUP_MESSAGE` (targetId = group id) without an in-app notification |
 | `/api/notification` | `NotificationController` | in-app notifications + `/check` badge endpoint polled by the app's background task |
 | `/api/key` | `KeyController` | E2E public-key upload (`POST /api/key`), fetch (`GET /api/key/user/{id}`), status (`GET /api/key/status`) |
-| `/api/image`, `/api/video` | `ImageController`, `VideoController` | media upload + serving, thumbnails; each upload is recorded with its uploader (`MediaUpload`) |
+| `/api/image`, `/api/video` | `ImageController`, `VideoController` | media upload + serving, thumbnails (video: frame at 1s, or the first frame for shorter clips; a missing video thumbnail is made on first request); each upload is recorded with its uploader (`MediaUpload`) |
 
 ## Services (`service/`)
 

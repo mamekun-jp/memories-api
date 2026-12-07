@@ -104,6 +104,32 @@ public class NotificationService {
                 .forEach(token -> push(token, actor, targetId, type, pushTitle, pushBody));
     }
 
+    /**
+     * Before a post or story is deleted: sends a silent push to everyone who may have been notified about it,
+     * so the app removes those pushes from Notification Center. Call before the notifications are deleted.
+     * iOS may delay or drop silent pushes, so this is best effort.
+     */
+    public void retractPushes(UUID targetId) {
+        if (!pushEnabled) {
+            return;
+        }
+        List<User> receivers = notificationRepository.existsByTargetIdAndIsPublicTrue(targetId)
+                ? userRepository.findAll()
+                : userRepository.findAllById(notificationRepository.findReceiversByTargetId(targetId));
+        receivers.stream()
+                .map(User::getDeviceToken)
+                .filter(token -> token != null && !token.isBlank())
+                .distinct()
+                .forEach(token -> {
+                    try {
+                        pushNotificationService.sendPush(token, PushMessage.retract(targetId.toString()))
+                                .thenAccept(result -> log.debug("Retract push result: {}", result));
+                    } catch (Exception e) {
+                        log.error("Failed to send retract push", e);
+                    }
+                });
+    }
+
     private void save(User actor, UUID receiverId, UUID targetId, NotificationTypeEnum type, boolean isPublic) {
         Notification notification = new Notification();
         notification.setOwner(actor);

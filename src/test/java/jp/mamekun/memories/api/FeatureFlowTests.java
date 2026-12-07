@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jp.mamekun.memories.api.model.Post;
 import jp.mamekun.memories.api.repository.ComplaintRepository;
+import jp.mamekun.memories.api.repository.NotificationRepository;
 import jp.mamekun.memories.api.repository.PostMediaRepository;
 import jp.mamekun.memories.api.repository.PostRepository;
 import org.junit.jupiter.api.Test;
@@ -69,6 +70,9 @@ class FeatureFlowTests {
     @Autowired
     private PostMediaRepository postMediaRepository;
 
+    @Autowired
+    private NotificationRepository notificationRepository;
+
     @Test
     void socialFeaturesWorkEndToEnd() throws Exception {
         // Before logging in, the app checks the oldest version this server supports.
@@ -94,6 +98,11 @@ class FeatureFlowTests {
         // Bob likes and saves the photo.
         call(bob, get("/api/posts/like/" + postId));
         call(bob, post("/api/posts/" + postId + "/save"));
+
+        // Deleting the post would retract pushes from everyone (it was broadcast) and from Alice (Bob's like).
+        assertThat(notificationRepository.existsByTargetIdAndIsPublicTrue(UUID.fromString(postId))).isTrue();
+        assertThat(notificationRepository.findReceiversByTargetId(UUID.fromString(postId)))
+                .containsExactly(UUID.fromString(aliceId));
 
         // Legacy feed: posts plus active stories, with Bob's like/save flags. Expired story is gone.
         JsonNode legacyFeed = read(bob, get("/api/posts/feed"));
