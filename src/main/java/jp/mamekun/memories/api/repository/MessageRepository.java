@@ -2,12 +2,15 @@ package jp.mamekun.memories.api.repository;
 
 import jp.mamekun.memories.api.model.Message;
 import jp.mamekun.memories.api.model.User;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface MessageRepository extends JpaRepository<Message, UUID> {
@@ -45,6 +48,19 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
     @Query("update Message m set m.read = true, m.receivedAt = :now " +
             "where m.sender = :sender and m.receiver = :receiver and (m.read = false or m.read is null)")
     int markThreadRead(User sender, User receiver, ZonedDateTime now);
+
+    /** Locks the message, so a view-once photo can only be opened once even with parallel requests. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Message m where m.id = :id")
+    Optional<Message> findByIdForUpdate(UUID id);
+
+    /** Messages that still have a photo file, sent or received by the user. */
+    @Query("select m from Message m where (m.sender = :user or m.receiver = :user) and m.mediaFile is not null")
+    List<Message> findAllWithPhotoInvolving(User user);
+
+    /** View-once photos nobody opened, sent before the given time. */
+    @Query("select m from Message m where m.viewOnce = true and m.mediaFile is not null and m.sentAt < :before")
+    List<Message> findUnopenedViewOnceSentBefore(ZonedDateTime before);
 
     void deleteAllBySender(User sender);
 

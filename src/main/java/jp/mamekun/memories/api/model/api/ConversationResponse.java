@@ -1,5 +1,6 @@
 package jp.mamekun.memories.api.model.api;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
@@ -13,4 +14,7 @@ public class ConversationResponse {
     private String lastMessageTimestamp;
     private Boolean lastMessageSecured;
     private Integer unreadCount;
+    /** "photo" when the latest message is a private photo. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String lastMessageType;
 }
