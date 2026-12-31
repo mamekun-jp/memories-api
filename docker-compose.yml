@@ -18,9 +18,11 @@ services:
     volumes:
       - memories-img:/data/memories-img
       - memories-vid:/data/memories-vid
+      - memories-msg:/data/memories-msg
       - memories-db:/data/memories-db
 
 volumes:
   memories-img:
   memories-vid:
+  memories-msg:
   memories-db:

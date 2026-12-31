@@ -46,6 +46,7 @@ public class AccountService {
     private final UserKeyRepository userKeyRepository;
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final MediaStorageService mediaStorageService;
+    private final MessagePhotoStorage messagePhotoStorage;
     private final MediaOwnershipService mediaOwnershipService;
     private final GroupChatService groupChatService;
     private final NotificationService notificationService;
@@ -90,6 +91,9 @@ public class AccountService {
         blockRepository.deleteAllByUserId(user.getId());
         blockRepository.deleteAllByBlockedUserId(user.getId());
         groupChatService.deleteAllFor(user);
+        // Private photos sent or received by this account go with it, from disk too.
+        messageRepository.findAllWithPhotoInvolving(user)
+                .forEach(m -> messagePhotoStorage.delete(m.getMediaFile()));
         messageRepository.deleteAllBySender(user);
         messageRepository.deleteAllByReceiver(user);
         notificationRepository.deleteAllInvolving(user, user.getId());

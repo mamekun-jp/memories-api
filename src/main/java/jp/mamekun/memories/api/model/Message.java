@@ -48,6 +48,22 @@ public class Message {
     private ZonedDateTime sentAt;
     private ZonedDateTime receivedAt;
 
+    /** "photo" for a private photo, null for a text message. */
+    private String mediaType;
+    /** The photo's file in the message photo folder (never sent to clients). Null once it's deleted. */
+    @Column(length = 64)
+    private String mediaFile;
+    /** The photo bytes are end-to-end encrypted: the server stores them without looking inside. */
+    private Boolean mediaSecured;
+    /** View-once photo: the file is deleted as soon as the receiver opens it. */
+    private Boolean viewOnce;
+    /** When the receiver opened a view-once photo. */
+    private ZonedDateTime viewedAt;
+
+    public boolean isPhoto() {
+        return "photo".equals(mediaType);
+    }
+
     public Message(User sender, User receiver, String content, Boolean read, Boolean secured, ZonedDateTime sentAt) {
         this.sender = sender;
         this.receiver = receiver;

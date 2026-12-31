@@ -16,6 +16,19 @@ and a `secured` flag.
 - **Server**: `Message.secured` flag, `MessageRequest.secured`, `MessageResponse.secured`. Content column is
   `varchar(8192)` to fit ciphertext. Push notifications never include message content.
 
+## Private photos
+
+- The app resizes the photo (max 2048 px, JPEG) and, when the chat is encrypted, seals the JPEG bytes with
+  the same AES-GCM key as text messages (`CryptoHelper.encryptData`). It uploads the result to
+  `POST /api/message/photo` with `secured=true`; the server stores the bytes opaquely (`mediaSecured`).
+- When encryption isn't available (server switch off → 400, or no key for the recipient) the photo is sent
+  unencrypted, like text messages. It's still private: photos live in `MESSAGE_PHOTO_PATH`, apart from post
+  images, and `GET /api/message/{id}/photo` serves them only to the sender and receiver, with `no-store`.
+- **View once**: the receiver's first `GET .../photo` returns the bytes and physically deletes the file
+  (overwritten with zeros, then removed); the sender can't open it at all. The app keeps the photo only in
+  memory while it's on screen, with screenshot protection, and closes it when the app leaves the foreground.
+  Unopened view-once photos are deleted after `APP_VIEW_ONCE_EXPIRY_DAYS` (default 14).
+
 ## On/off switch and fallback (server-controlled)
 
 `APP_E2E_ENABLED` (default `true`) is the server-side kill switch:
