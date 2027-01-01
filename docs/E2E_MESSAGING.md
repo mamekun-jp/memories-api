@@ -16,6 +16,18 @@ and a `secured` flag.
 - **Server**: `Message.secured` flag, `MessageRequest.secured`, `MessageResponse.secured`. Content column is
   `varchar(8192)` to fit ciphertext. Push notifications never include message content.
 
+## Several devices and key changes
+
+- Each account's private keys are kept in an iCloud-synced keyring on the device (app 3.20+, one keychain item per
+  key under `jp.mamekun.memories.keyring`), so the same account on several phones with the same iCloud account has
+  every key it ever used and can decrypt everything. Decryption tries each known key.
+- When the server already has one of the keyring's keys, a device adopts it instead of uploading its own, so the
+  devices settle on one current key instead of replacing each other's on every launch.
+- Messages stay encrypted with the sender's key from the time they were sent. The server keeps every uploaded
+  public key (`UserKeyHistory`), and the other person's app tries those older keys (`GET /api/key/user/{id}/history`)
+  when the current one doesn't work.
+- A device with iCloud Keychain off (or another iCloud account) still has only its own key.
+
 ## Private photos
 
 - The app resizes the photo (max 2048 px, JPEG) and, when the chat is encrypted, seals the JPEG bytes with

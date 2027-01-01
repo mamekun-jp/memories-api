@@ -17,6 +17,7 @@ import jp.mamekun.memories.api.repository.PostMediaRepository;
 import jp.mamekun.memories.api.repository.PostRepository;
 import jp.mamekun.memories.api.repository.SavedPostRepository;
 import jp.mamekun.memories.api.repository.StoryViewRepository;
+import jp.mamekun.memories.api.repository.UserKeyHistoryRepository;
 import jp.mamekun.memories.api.repository.UserKeyRepository;
 import jp.mamekun.memories.api.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +45,7 @@ public class AccountService {
     private final MutedNotificationRepository mutedNotificationRepository;
     private final ComplaintRepository complaintRepository;
     private final UserKeyRepository userKeyRepository;
+    private final UserKeyHistoryRepository userKeyHistoryRepository;
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final MediaStorageService mediaStorageService;
     private final MessagePhotoStorage messagePhotoStorage;
@@ -101,6 +103,7 @@ public class AccountService {
         complaintRepository.deleteAllByUserId(user.getId());
         complaintRepository.deleteAllByReportedUserId(user.getId());
         userKeyRepository.deleteAllByUser(user);
+        userKeyHistoryRepository.deleteAllByUser(user);
         passwordResetTokenRepository.deleteByUserId(user.getId());
 
         String profileImageUrl = user.getProfileImageUrl();

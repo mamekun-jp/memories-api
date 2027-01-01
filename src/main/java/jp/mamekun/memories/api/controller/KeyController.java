@@ -3,8 +3,10 @@ package jp.mamekun.memories.api.controller;
 import jakarta.validation.Valid;
 import jp.mamekun.memories.api.model.User;
 import jp.mamekun.memories.api.model.UserKey;
+import jp.mamekun.memories.api.model.UserKeyHistory;
 import jp.mamekun.memories.api.model.api.E2eStatusResponse;
 import jp.mamekun.memories.api.model.api.PublicKeyRequest;
+import jp.mamekun.memories.api.repository.UserKeyHistoryRepository;
 import jp.mamekun.memories.api.repository.UserKeyRepository;
 import jp.mamekun.memories.api.repository.UserRepository;
 import jp.mamekun.memories.api.util.JwtTokenUtil;
@@ -19,7 +21,11 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import jakarta.transaction.Transactional;
+
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -29,16 +35,19 @@ public class KeyController {
     private final JwtTokenUtil jwtTokenUtil;
     private final UserRepository userRepository;
     private final UserKeyRepository userKeyRepository;
+    private final UserKeyHistoryRepository userKeyHistoryRepository;
 
     @Value("${app.e2e-enabled:true}")
     private boolean e2eEnabled;
 
     public KeyController(
-            JwtTokenUtil jwtTokenUtil, UserRepository userRepository, UserKeyRepository userKeyRepository
+            JwtTokenUtil jwtTokenUtil, UserRepository userRepository, UserKeyRepository userKeyRepository,
+            UserKeyHistoryRepository userKeyHistoryRepository
     ) {
         this.jwtTokenUtil = jwtTokenUtil;
         this.userRepository = userRepository;
         this.userKeyRepository = userKeyRepository;
+        this.userKeyHistoryRepository = userKeyHistoryRepository;
     }
 
     /** Lets clients check whether the server currently supports E2E messages (APP_E2E_ENABLED). */
@@ -54,6 +63,7 @@ public class KeyController {
     }
 
     @PostMapping
+    @Transactional
     public ResponseEntity<Void> uploadPublicKey(
             @RequestHeader("Authorization") String authorizationHeader,
             @RequestBody @Valid PublicKeyRequest request
@@ -69,16 +79,61 @@ public class KeyController {
 
         // Upsert: a re-upload replaces the stored key (key rotation) instead of being rejected.
         Optional<UserKey> userKeyOpt = userKeyRepository.findByUser(user);
+        ZonedDateTime now = ZonedDateTime.now();
         if (userKeyOpt.isPresent()) {
             UserKey userKey = userKeyOpt.get();
+            // Keys from before the history existed go into it when they're replaced.
+            remember(user, userKey.getContent(), userKey.getUpdatedAt() != null ? userKey.getUpdatedAt() : userKey.getCreatedAt());
             userKey.setContent(request.getPublicKey());
-            userKey.setUpdatedAt(ZonedDateTime.now());
+            userKey.setUpdatedAt(now);
             userKeyRepository.save(userKey);
         } else {
-            userKeyRepository.save(new UserKey(user, request.getPublicKey(), ZonedDateTime.now()));
+            userKeyRepository.save(new UserKey(user, request.getPublicKey(), now));
         }
+        remember(user, request.getPublicKey(), now);
 
         return ResponseEntity.ok().build();
+    }
+
+    /**
+     * The user's current public key first, then older ones (newest first, at most 20), for decrypting
+     * messages sent before their key changed.
+     */
+    @GetMapping("/user/{userId}/history")
+    public ResponseEntity<List<String>> getPublicKeyHistory(
+            @PathVariable String userId, @RequestHeader("Authorization") String authorizationHeader
+    ) {
+        User user = jwtTokenUtil.getUserFromToken(userRepository, authorizationHeader);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        UUID id;
+        try {
+            id = UUID.fromString(userId);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().build();
+        }
+        List<String> keys = new ArrayList<>();
+        userKeyRepository.findByUser_Id(id).ifPresent(key -> keys.add(key.getContent()));
+        for (UserKeyHistory old : userKeyHistoryRepository.findTop20ByUser_IdOrderByLastUsedAtDesc(id)) {
+            if (!keys.contains(old.getContent())) {
+                keys.add(old.getContent());
+            }
+        }
+        return ResponseEntity.ok(keys);
+    }
+
+    private void remember(User user, String content, ZonedDateTime usedAt) {
+        if (content == null || content.isBlank()) {
+            return;
+        }
+        ZonedDateTime at = usedAt != null ? usedAt : ZonedDateTime.now();
+        UserKeyHistory entry = userKeyHistoryRepository.findByUserAndContent(user, content)
+                .orElseGet(() -> new UserKeyHistory(user, content, at));
+        if (entry.getLastUsedAt() == null || at.isAfter(entry.getLastUsedAt())) {
+            entry.setLastUsedAt(at);
+        }
+        userKeyHistoryRepository.save(entry);
     }
 
     @GetMapping("/user/{userId}")

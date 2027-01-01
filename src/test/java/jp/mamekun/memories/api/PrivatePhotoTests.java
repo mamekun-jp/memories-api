@@ -151,6 +151,29 @@ class PrivatePhotoTests {
         assertThat(Files.exists(PHOTO_DIR.resolve(lastFile))).isFalse();
     }
 
+    /** One account on two phones: both keys stay available for decrypting older messages. */
+    @Test
+    void keyHistoryKeepsOlderKeys() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String carol = register("kcarol" + suffix);
+        String dave = register("kdave" + suffix);
+        String carolId = me(carol).get("id").asText();
+
+        assertThat(read(dave, get("/api/key/user/" + carolId + "/history"))).isEmpty();
+        for (String key : new String[]{"phone-one-key", "phone-two-key", "phone-one-key"}) {
+            call(carol, post("/api/key").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"publicKey\":\"" + key + "\"}"));
+        }
+        JsonNode history = read(dave, get("/api/key/user/" + carolId + "/history"));
+        // Current key first, each key once.
+        assertThat(history).hasSize(2);
+        assertThat(history.get(0).asText()).isEqualTo("phone-one-key");
+        assertThat(history.get(1).asText()).isEqualTo("phone-two-key");
+
+        call(carol, delete("/api/users/me"));
+        assertThat(read(dave, get("/api/key/user/" + carolId + "/history"))).isEmpty();
+    }
+
     private MockHttpServletRequestBuilder photo(String receiver, byte[] bytes, boolean viewOnce, boolean secured) {
         return multipart("/api/message/photo")
                 .file(new MockMultipartFile("file", "photo.bin", MediaType.APPLICATION_OCTET_STREAM_VALUE, bytes))
