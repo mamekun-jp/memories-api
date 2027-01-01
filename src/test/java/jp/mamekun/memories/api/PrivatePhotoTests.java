@@ -28,15 +28,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Private photos in direct messages, including view-once photos that are deleted from disk when opened. */
+/**
+ * Private photos in direct messages, including view-once photos that are deleted from disk when opened.
+ * Runs on H2; set the TEST_DATASOURCE_* variables (see FeatureFlowTests) to run it on PostgreSQL.
+ */
 @SpringBootTest
 @AutoConfigureMockMvc
 @TestPropertySource(properties = {
-        "spring.datasource.url=jdbc:h2:mem:private-photos;DB_CLOSE_DELAY=-1",
-        "spring.datasource.driverClassName=org.h2.Driver",
-        "spring.datasource.username=sa",
-        "spring.datasource.password=password",
-        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
+        "spring.datasource.url=${TEST_DATASOURCE_URL:jdbc:h2:mem:private-photos;DB_CLOSE_DELAY=-1}",
+        "spring.datasource.driverClassName=${TEST_DATASOURCE_DRIVER:org.h2.Driver}",
+        "spring.datasource.username=${TEST_DATASOURCE_USERNAME:sa}",
+        "spring.datasource.password=${TEST_DATASOURCE_PASSWORD:password}",
+        "spring.jpa.database-platform=${TEST_DATASOURCE_DIALECT:org.hibernate.dialect.H2Dialect}",
         "logging.level.org.hibernate.SQL=WARN",
         "logging.level.org.hibernate.type.descriptor.sql=WARN",
         "message.photo-path=${java.io.tmpdir}/memories-test-msg",
